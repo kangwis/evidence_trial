@@ -578,4 +578,32 @@ describe('FASE 3 — product-veto', () => {
     expect(r.via).toBe('product');
   });
 });
+test('27. mention produk berikutnya di AKHIR segmen terakhir kandidat tidak boleh dihitung (c1#29)', () => {
+  const c = mkCtx([
+    seg(33, 'Samsung Galaxy A18 rilis di bulan'),
+    seg(37, 'baterainya di 5000 mAh, sudah disupport pengisian fast charging'),
+    seg(38, 'di 25 Watt. Oke, kita berlanjut ke Samsung Galaxy A08. Ini lagi'),
+    seg(40, 'Samsung Galaxy A07s.'),
+    seg(41, 'sudah disupport pengisian fast charging'),
+    seg(42, 'di 25 Watt.')
+  ]);
+  const r = resolveProvenanceAnchor('pengisian fast charging di 25 Watt', 'fast-charging', c, {
+    productHint: 'Samsung Galaxy A18 mendukung pengisian daya cepat 25 Watt'
+  });
+  expect(r.status).toBe('RESOLVED');
+  expect(r.coordinates?.segment_start_index).toBe(37);
+  expect(r.coordinates?.segment_end_index).toBe(38);
+});
+
+test('27b. hint A08 untuk kandidat yang segmen awalnya sendiri memuat mention A08 tetap dihitung', () => {
+  const c = mkCtx([
+    seg(10, 'Samsung Galaxy A08 punya pengisian fast charging di 25 Watt'),
+    seg(20, 'Samsung Galaxy A07s punya pengisian fast charging di 25 Watt')
+  ]);
+  const r = resolveProvenanceAnchor('pengisian fast charging di 25 Watt', null, c, {
+    productHint: 'Galaxy A08 mendukung fast charging'
+  });
+  expect(r.status).toBe('RESOLVED');
+  expect(r.coordinates?.segment_start_index).toBe(10);
+});
 });
