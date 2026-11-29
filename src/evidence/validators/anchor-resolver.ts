@@ -285,7 +285,7 @@ function evaluateProductVeto(
   for (const c of pool) {
     let mention: { index: number; sig: ProductSignal } | null = null;
     for (let i = index.length - 1; i >= 0; i--) {
-      if (index[i].index <= c.segmentEndIndex) { mention = index[i]; break; }
+      if (index[i].index <= c.segmentStartIndex) { mention = index[i]; break; }
     }
     const span = c.segmentStartIndex === c.segmentEndIndex
       ? `${c.segmentStartIndex}`
