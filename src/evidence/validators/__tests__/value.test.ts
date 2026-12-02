@@ -275,3 +275,16 @@ describe('VALUE VALIDATOR: count classifiers & currency variants', () => {
     expect(result.severity).toBe('HIGH');
   });
 });
+
+describe('VALUE VALIDATOR: ppi dan classifier tambahan', () => {
+  test.each([
+    ['385', 'ppi'],
+    ['2', 'cluster'],
+    ['6', 'versi'],
+    ['4', 'match'],
+  ])('PASS: %s %s', (value, unit) => {
+    const result = ValueValidator.validate(value, unit);
+    expect(result.pass).toBe(true);
+    expect(result.status).toBe('PASS');
+  });
+});
