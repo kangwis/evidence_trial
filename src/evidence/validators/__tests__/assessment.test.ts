@@ -402,6 +402,20 @@ describe('ASSESSMENT VALIDATOR: celah yang diketahui (false positive, hanya flag
 
 describe('ASSESSMENT VALIDATOR: versi aturan', () => {
   test('label versi (naikkan bersama perubahan perilaku + catat di riwayat versi)', () => {
-    expect(ASSESSMENT_RULES_VERSION).toBe('assessment-v8');
+    expect(ASSESSMENT_RULES_VERSION).toBe('assessment-v9');
+  });
+});
+
+describe('ASSESSMENT v9: relatif minim + jauh banget dari', () => {
+  test('"noise-nya juga relatif minim" dinetralkan', () => {
+    expect(findEvaluativeWords('terus noise-nya juga relatif minim')).toEqual([]);
+    expect(V('OBSERVATION', null, 'Noise relatif minim', 'terus noise-nya juga relatif minim').status).toBe('PASS');
+  });
+  test('"jauh banget dari harga resminya" dinetralkan', () => {
+    expect(findEvaluativeWords('harganya yang sekarang di online jauh banget dari harga resminya')).toEqual([]);
+  });
+  test('guard: "minim" lain dan "jauh" evaluatif tetap tertangkap', () => {
+    expect(findEvaluativeWords('paket penjualannya minim')).toEqual(['minim']);
+    expect(findEvaluativeWords('performanya meningkat jauh')).toEqual(['jauh']);
   });
 });
