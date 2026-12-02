@@ -49,6 +49,13 @@
 //                   findEvaluativeWords mengembalikan kata pemicu unik,
 //                   bukan kata sekaligus frasa turunannya.
 //                   Reason HIGH menyebut source_excerpt secara eksplisit.
+//
+// assessment-v9 : Neutralizer kontekstual diperluas untuk
+//                 "noise-nya juga relatif minim" dan
+//                 konstruksi perbandingan "jauh banget dari",
+//                 "jauh sekali dari", serta "jauh amat dari"
+//                 tanpa menetralkan penggunaan "minim" atau "jauh"
+//                 dalam konteks evaluatif lainnya.
 // ============================================================
 // FILOSOFI (DIPERTAHANKAN DARI v5)
 // ============================================================
@@ -66,7 +73,7 @@
 
 import type { ValidationResult } from '../types';
 
-export const ASSESSMENT_RULES_VERSION = 'assessment-v8';
+export const ASSESSMENT_RULES_VERSION = 'assessment-v9';
 
 const ALLOWED_TYPES_FOR_ASSESSMENT = ['OPINION'];
 
@@ -176,7 +183,8 @@ const CONTEXT_NEUTRALIZERS: RegExp[] = [
   //     minim banget", "frame drop-nya udah minim".
   //     Metric: noise, lag, stutter, jitter, bug, drama, frame drop.
   //     Filler whitelist sama seperti (1).
-  /\b(?:noise|lag|stutter|jitter|bug|drama|frame\s*drop)(?:-nya|\s+nya)?\s+(?:(?:itu|juga|terasa|sudah|udah|banget|agak|cukup)\s+){0,2}(?:banget\s+)?minim\b/gi,
+  //     tambah 'relatif' dan 'lebih' ke filler
+  /\b(?:noise|lag|stutter|jitter|bug|drama|frame\s*drop)(?:-nya|\s+nya)?\s+(?:(?:itu|juga|terasa|sudah|udah|banget|agak|cukup|relatif|lebih)\s+){0,2}(?:banget\s+)?minim\b/gi,
 
   // (3) kurang + cahaya/pencahayaan/lampu/sinar + berbagai bentuk.
   //     Forward: "kurang cahaya", "kurang pencahayaan".
@@ -198,6 +206,9 @@ const CONTEXT_NEUTRALIZERS: RegExp[] = [
   //     Pattern: (range angka | angka) + spasi + paling + buruk/jelek
   //     di akhir kalimat atau diikuti tanda baca.
   /\b\d+(?:[-–]\d+)?(?:\s+\w+){0,3}\s+paling\s+(?:buruk|jelek)\b(?=\s*[.,;]|\s*$)/gi,
+
+  // (6) BARU: "jauh banget dari/dibandingkan/lebih"
+  /\bjauh\s+(?:(?:banget|sekali|amat)\s+)?(?:dibandingkan|dari|lebih)\b/gi,
 ];
 
 // Discourse markers.
