@@ -55,6 +55,13 @@ const UNIT_WHITELIST = new Set<string>([
   'kamera',   // "3 kamera belakang"
   'warna',    // "3 pilihan warna"
 
+  // Satuan tampilan
+  'ppi',
+  // Count classifier tambahan (pola "N [classifier]")
+  'cluster',  // "2 cluster"
+  'versi',    // "6 versi ke depan"
+  'match',    // "4 match"
+
   // Benchmark score — variasi bahasa poin/point
   'poin',     // "918.340 poin"
   'point',    // "3.047 point"
