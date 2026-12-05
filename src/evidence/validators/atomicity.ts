@@ -81,7 +81,7 @@ const ADJECTIVE_PAIR_RE = new RegExp(
 // pemeriksaan multi-value, dan hanya pada klaim yang diawali metrik hasil uji.
 // Klaim lain ("kedalaman 1 meter selama 30 menit") tidak tersentuh.
 const MEASUREMENT_SUBJECT_RE =
-  /^\s*(?:baterai|suhu|temperatur|frame\s+rate|streaming|pemutaran|proses|daya\s+tahan|ketahanan)\b/;
+  /^\s*(?:baterai|suhu|temperatur|frame\s+rate|streaming|pemutaran|proses|pengujian|daya\s+tahan|ketahanan)\b/;
 
 const TEST_CONDITION_PHRASES: RegExp[] = [
   /\b(?:selama|durasi)\s+(?:\d+(?:[.,]\d+)?|setengah|satu)\s*(?:menit|jam|detik)\b/g,
@@ -226,6 +226,35 @@ export const AtomicityValidator = {
         claimForAtomicity = nextClaim;
       }
     };
+
+    // B1-WIFI: frekuensi 5 GHz dan 2,4 GHz adalah dua band dari
+    // satu identitas Wi-Fi dual-band, bukan dua spesifikasi terpisah.
+    // Tidak mencakup standar Wi-Fi 5 dan Wi-Fi 6 (tanpa unit GHz).
+    normalizeAtomicFragment(
+      /\bwi-?fi\b[^.!?]{0,50}?\b5\s*ghz\b[^.!?]{0,35}?\bdan\b[^.!?]{0,35}?\b2\s*[.,]?\s*4\s*ghz\b/i
+    );
+
+    // B1-ALIAS: notasi 1080p dan Full HD adalah alias resolusi hanya
+    // bila angka FPS-nya identik. Backreference mencegah 60 fps
+    // disamakan dengan 30 fps.
+    normalizeAtomicFragment(
+      /\b1080p\s+(\d+)\s*fps\s*\(\s*full\s*hd\s+\1\s*fps\s*\)/i
+    );
+
+    // B1-BENCHMARK: nama benchmark dan nomor versinya adalah label
+    // metodologi, bukan dua nilai spesifikasi. Batasi pada keluarga
+    // benchmark yang diaudit; jangan menghapus angka lain secara umum.
+    normalizeAtomicFragment(
+      /\b(?:geekbench|antutu|3dmark|gfxbench)(?:\s+(?:v(?:ersion)?\s*)?\d+(?:\.\d+)*)?\b/gi
+    );
+
+    // B1-SIM: konfigurasi SIM hybrid yang dinyatakan sebagai ALTERNATIF
+    // (2 SIM atau SIM + microSD) adalah satu konfigurasi tray.
+    // Pola mensyaratkan kata hybrid dan 'atau'; komposisi dengan 'dan'
+    // seperti slot microSD dan slot nano SIM tidak dinormalisasi.
+    normalizeAtomicFragment(
+      /\b(?:sim\s+)?hybrid\b[^.!?]{0,100}?\b(?:2\s*sim\s+atau\s+(?:1\s*)?sim\s*(?:\+\s*|dan\s+)micro\s*sd|(?:1\s*)?sim\s*(?:\+\s*|dan\s+)micro\s*sd\s+atau\s+2\s*sim)\b/i
+    );
 
     
     // P1: RAM + penyimpanan hanya dinormalisasi sebagai konfigurasi
@@ -438,10 +467,10 @@ export const AtomicityValidator = {
     const commaList3PlusPattern =
       /,[^,]{1,80},\s*(dan|serta|plus|kemudian)\b/i;
 
-        const claimForMultiValue = MEASUREMENT_SUBJECT_RE.test(claimNoRange)
+    const claimForMultiValue = MEASUREMENT_SUBJECT_RE.test(claimNoRange)
       ? TEST_CONDITION_PHRASES.reduce(
           (t, re) => t.replace(re, ' kondisi_uji '),
-          claimNoRange
+          claimNoRange.replace(/\b1\s+protokol\b/gi, ' kondisi_uji ')
         )
       : claimNoRange;
 
@@ -455,7 +484,7 @@ export const AtomicityValidator = {
     // di [varian X] berfungsi sebagai identitas subjek, bukan proposisi
     // konfigurasi terpisah. Config sudah di-claim di evidence lain.
     const isPriceClaim =
-      /\b(?:harga|dibanderol|seharga|berharga)\b/i.test(claimNoRange) &&
+      /\b(?:harga|dibanderol|seharga|berharga|cashback|diskon|potongan)\b/i.test(claimNoRange) &&
       /\brp\.?\s*\d/i.test(claimNoRange);
 
     
