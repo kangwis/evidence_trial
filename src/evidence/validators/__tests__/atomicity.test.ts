@@ -100,9 +100,6 @@ describe('ATOMICITY VALIDATOR: konfigurasi uji + satu nilai ukur', () => {
   });
 });
 
-// ============================================================
-// BAGIAN 5 — karakterisasi 9 karantina ATOMICITY yang tersisa (replay 15 video)
-// ============================================================
 // Penilaian manual (satu penilai). Yang sah tetap memblokir; yang salah
 // ditandai test.fails: jika kelak aturan diperbaiki, test.fails melaporkan
 // kegagalan dan tes dipindah ke bagian "tidak memblokir".
@@ -697,5 +694,93 @@ describe('ATOMICITY G: satu metrik berubah lama→baru (susunan lain)', () => {
     'Kamera turun menjadi 5 MP dari sebelumnya 8 GB'
   ])('guard, tetap HIGH atau tidak dinormalisasi: %s', claim => {
     expect(V(claim).status).not.toBe('PASS');
+  });
+});
+
+// ============================================================
+// BATCH 1 — normalisasi semantik yang tidak mengubah kebijakan
+// ============================================================
+describe('ATOMICITY Batch 1: dual-band Wi-Fi', () => {
+  test('Wi-Fi 5 GHz dan 2,4 GHz adalah satu konfigurasi dual-band', () => {
+    expect(blocks('Wi-Fi mendukung frekuensi 5 GHz dan 2,4 GHz')).toBe(false);
+  });
+
+  test('guard: standar Wi-Fi 5 dan Wi-Fi 6 tidak dinormalisasi sebagai dual-band', () => {
+    expect(V('Wi-Fi 5 dan Wi-Fi 6 didukung perangkat ini').severity).toBe('HIGH');
+  });
+
+  test('guard: dua frekuensi selain pasangan 5/2,4 GHz tetap HIGH', () => {
+    expect(blocks('Wi-Fi mendukung frekuensi 5 GHz dan 6 GHz')).toBe(true);
+  });
+});
+
+describe('ATOMICITY Batch 1: alias resolusi dengan FPS identik', () => {
+  test('1080p 30 fps (Full HD 30 fps) adalah satu notasi', () => {
+    expect(blocks('Perekaman 1080p 30 fps (Full HD 30 fps) didukung kamera')).toBe(false);
+  });
+
+  test('guard: FPS berbeda bukan alias yang sama', () => {
+    expect(blocks('Perekaman 4K 60 fps (Full HD 30 fps) dan baterai 5000 mAh')).toBe(true);
+  });
+});
+
+describe('ATOMICITY Batch 1: nama benchmark', () => {
+  test.each([
+    'Skor Geekbench 6 dan Geekbench 7 digunakan sebagai pembanding performa',
+    'Hasil AnTuTu v10 dan 3DMark v2 menunjukkan performa perangkat'
+  ])('nama benchmark/versi bukan dua nilai ukur: %s', claim => {
+    expect(blocks(claim)).toBe(false);
+  });
+
+  test('guard: angka pengukuran lain tidak dihapus bersama nama benchmark', () => {
+    expect(blocks('Skor Geekbench 6 mencapai 1200 poin dan suhu 41 derajat Celsius')).toBe(true);
+  });
+});
+
+describe('ATOMICITY Batch 1: cashback pada klaim harga varian', () => {
+  test('cashback termasuk konteks klaim harga varian → MEDIUM', () => {
+    const r = V('Varian RAM 8 GB / 128 GB mendapatkan cashback Rp300.000');
+    expect(r.pass).toBe(true);
+    expect(r.status).toBe('SUSPECT');
+    expect(r.severity).toBe('MEDIUM');
+  });
+
+  test('guard: fakta ukur independen pada klaim cashback tetap HIGH', () => {
+    expect(blocks('Varian RAM 8 GB / 128 GB mendapatkan cashback Rp300.000 dan baterai 5000 mAh')).toBe(true);
+  });
+});
+
+describe('ATOMICITY Batch 1: subjek pengujian', () => {
+  test('pengujian + kondisi uji + satu hasil ukur tidak HIGH', () => {
+    expect(
+      blocks(
+        'Pengujian Genshin Impact menggunakan preset lowest 60 fps selama 30 menit menghasilkan rata-rata 49 fps'
+      )
+    ).toBe(false);
+  });
+
+  test('guard: performa gaming + suhu + durasi tetap HIGH', () => {
+    expect(
+      blocks(
+        'Performa gaming PUBG Mobile sangat lancar dan stabil dengan suhu maksimal 37 derajat Celsius pada settingan smooth extreme selama 30 menit'
+      )
+    ).toBe(true);
+  });
+});
+
+describe('ATOMICITY Batch 1: konfigurasi SIM hybrid', () => {
+  test.each([
+    'Slot SIM hybrid mendukung 2 SIM atau 1 SIM dan microSD',
+    'Slot hybrid dapat digunakan untuk 1 SIM + microSD atau 2 SIM'
+  ])('alternatif konfigurasi tray satu proposisi: %s', claim => {
+    expect(blocks(claim)).toBe(false);
+  });
+
+  test('guard: komposisi dua slot dengan dan tetap HIGH', () => {
+    expect(blocks('Terdapat 1 slot microSD dan 1 slot nano SIM')).toBe(true);
+  });
+
+  test('guard: SIM hybrid + fakta baterai independen tetap HIGH', () => {
+    expect(blocks('Slot SIM hybrid mendukung 2 SIM atau 1 SIM dan microSD, serta baterai 5000 mAh')).toBe(true);
   });
 });
