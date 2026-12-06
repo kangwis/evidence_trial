@@ -248,15 +248,30 @@ export const AtomicityValidator = {
       /\b(?:geekbench|antutu|3dmark|gfxbench)(?:\s+(?:v(?:ersion)?\s*)?\d+(?:\.\d+)*)?\b/gi
     );
 
-    // B1-SIM: konfigurasi SIM hybrid yang dinyatakan sebagai ALTERNATIF
-    // (2 SIM atau SIM + microSD) adalah satu konfigurasi tray.
-    // Pola mensyaratkan kata hybrid dan 'atau'; komposisi dengan 'dan'
-    // seperti slot microSD dan slot nano SIM tidak dinormalisasi.
+    // B1-SIM: alternatif konfigurasi tray ("2 SIM atau 1 SIM + microSD").
+    // Notasi nyata: "2 SIM Card", "2 nano SIM", "single SIM", "plus", "+", "dan".
+    // Syarat tetap: kata hybrid dan "atau"; komposisi dua slot dengan "dan" saja
+    // (tanpa "atau") tidak dinormalisasi.
+    const SIM_2 =
+      String.raw`(?:2|dua|dual)\s+(?:nano\s+)?sim(?:\s+card)?`;
+    const SIM_PLUS_SD =
+      String.raw`(?:(?:1|satu|single)\s+)?(?:nano\s+)?sim(?:\s+card)?\s*(?:\+|plus|dan)\s*(?:1\s+)?micro\s*sd(?:\s+card)?`;
+
     normalizeAtomicFragment(
-      /\b(?:sim\s+)?hybrid\b[^.!?]{0,100}?\b(?:2\s*sim\s+atau\s+(?:1\s*)?sim\s*(?:\+\s*|dan\s+)micro\s*sd|(?:1\s*)?sim\s*(?:\+\s*|dan\s+)micro\s*sd\s+atau\s+2\s*sim)\b/i
+      new RegExp(
+        String.raw`\b(?:sim\s+)?hybrid\b[^.!?]{0,100}?\b(?:${SIM_2}\s+atau\s+${SIM_PLUS_SD}|${SIM_PLUS_SD}\s+atau\s+${SIM_2})\b`,
+        'i'
+      )
     );
 
-    
+    // module-level, dekat QUALITY_ADJECTIVES
+    const COMPARATIVE_MARKER_RE =
+      /\b(?:dibandingkan|dibanding|daripada|ketimbang|berbeda\s+(?:dengan|dari)|beda\s+dengan|tidak\s+seperti|nggak\s+seperti|mirip|sama\s+dengan)\b/i;
+
+    // Dua atribut kapasitas berbeda dalam satu klaim bukan perbandingan satu metrik.
+    const MIXED_CAPACITY_LABELS_RE =
+      /\bram\b[^.!?]*\b(?:storage|rom|penyimpanan|internal)\b|\b(?:storage|rom|penyimpanan|internal)\b[^.!?]*\bram\b/i;
+
     // P1: RAM + penyimpanan hanya dinormalisasi sebagai konfigurasi
     // varian jika konteks varian dinyatakan secara eksplisit.
     // Konfigurasi generik tetap dianggap compound.
@@ -407,16 +422,21 @@ export const AtomicityValidator = {
     // sebagai konjungsi, dan "5G"/"A11" terhitung sebagai nilai numerik.
     // Strip pola tersebut sebelum mendeteksi konjungsi dan angka.
     const claimForConjunction = claimForAtomicity
-      .replace(fractionPairPattern, ' ')
-      .replace(/\b[a-z]*\d+\s+plus\b/gi, ' [model_plus] ')   // "A11 Plus", "Note 20 Plus"
-      .replace(/\bram\s+plus\b/gi, ' [feature_ram_plus] ')    // fitur Samsung "RAM Plus"
-      .replace(/\b\d+g\b/gi, ' [network_generation] ')        // "5G", "4G"
-      .replace(/\blte\b/gi, ' [network_lte] ')                // "LTE"
-      .replace(/\bwi-?fi(?:\s+only)?\b/gi, ' [wifi_variant] ') // "Wi-Fi Only"
-      .replace(
-        /\b(?:snapdragon|exynos|dimensity|helio)\s+[a-z]?\d+(?:\s+gen\s+\d+)?\b/gi,
-        ' [chipset_model] '
-      );
+    .replace(fractionPairPattern, ' ')
+    .replace(/\b[a-z]*\d+\s+plus\b/gi, ' [model_plus] ')
+    .replace(/\bram\s+plus\b/gi, ' [feature_ram_plus] ')
+    .replace(/\b\d+g\b/gi, ' [network_generation] ')
+    .replace(/\blte\b/gi, ' [network_lte] ')
+    .replace(/\bwi-?fi(?:\s+only)?\b/gi, ' [wifi_variant] ')
+    .replace(
+      /\b(?:snapdragon|exynos|dimensity|helio)\s+[a-z]?\d+(?:\s+gen\s+\d+)?\b/gi,
+      ' [chipset_model] '
+    )
+    // Pasangan model "A36 dan A56" bukan konjungsi dua fakta.
+    .replace(
+      /\b[asmfz]\d{2}[a-z]?\s+(?:dan|serta)\s+[asmfz]\d{2}[a-z]?\b/gi,
+      ' [model_pair] '
+    );
 
     const hasConjunctionDan =
       /\s+(dan|serta|plus|kemudian)\s+/i.test(claimForConjunction) ||
@@ -599,7 +619,26 @@ export const AtomicityValidator = {
     // ------------------------------------------------------------
     // 4. COMPOUND KUAT → SUSPECT HIGH (quarantine)
     // ------------------------------------------------------------
+    
+    if (
+      hasMultiValue &&
+      !hasConjunctionDan &&
+      COMPARATIVE_MARKER_RE.test(normalizedClaim) &&
+      !MIXED_CAPACITY_LABELS_RE.test(normalizedClaim)
+    ) {
+      const m = multiValuePattern.exec(claimForMultiValue);
+      if (m && m[1].toLowerCase() === m[2].toLowerCase()) {
+        return {
+          pass: true,
+          status: 'SUSPECT',
+          rule: 'ATOMICITY',
+          reason: 'Dua nilai satuan sama dalam klaim komparatif — satu metrik, dua objek pembanding',
+          severity: 'MEDIUM'
+        };
+      }
+    }
 
+    
     // Multi-value dengan unit → compound genuine
     if (hasMultiValue) {
       return {
