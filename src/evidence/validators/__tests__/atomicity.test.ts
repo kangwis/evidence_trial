@@ -784,3 +784,80 @@ describe('ATOMICITY Batch 1: konfigurasi SIM hybrid', () => {
     expect(blocks('Slot SIM hybrid mendukung 2 SIM atau 1 SIM dan microSD, serta baterai 5000 mAh')).toBe(true);
   });
 });
+
+describe('ATOMICITY Batch 1b: SIM hybrid notasi nyata', () => {
+  test.each([
+    'Slot SIM Samsung Galaxy A26 5G bertipe hybrid yang mendukung 2 SIM Card atau 1 SIM Card plus 1 MicroSD',
+    'Smartphone menggunakan SIM tray hybrid yang mendukung 2 nano SIM atau single SIM plus 1 microSD'
+  ])('tidak HIGH: %s', c => expect(blocks(c)).toBe(false));
+
+  test('guard: komposisi dua slot tanpa "atau" tetap HIGH (c1#27)', () => {
+    expect(blocks('SIM card tray Samsung Galaxy A26 5G memiliki 1 slot hybrid microSD card dan 1 slot nano SIM card')).toBe(true);
+  });
+});
+
+describe('ATOMICITY batch 2: parser komparatif', () => {
+  test.each([
+    'Daya pengecasan Galaxy A26 5G masih 25 Watt, tidak seperti A36 dan A56 yang sudah mendukung 45 Watt',
+    'Perekaman video Galaxy A26 maksimal 4K 30 fps, berbeda dengan Infinix GT30 Pro yang bisa 4K 60 fps',
+    'Stabilisasi perekaman video 4K 30 fps kurang lebih mirip seperti pada 1080p 60 fps',
+    'Pencahayaan video kamera utama pada mode 1080p 60 fps tampak lebih gelap dibandingkan mode 30 fps',
+    'Reviewer menyarankan mengambil varian 256 GB dibanding 128 GB jika budget mencukupi',
+    'Kapasitas RAM pada varian 128 GB sedikit lebih kecil dibanding varian 256 GB'
+  ])('tidak HIGH: %s', c => expect(blocks(c)).toBe(false));
+
+  test.each([
+    'RAM 8 GB dibandingkan storage 256 GB',
+    'Refresh rate 120 Hz dibandingkan frame rate 60 fps',
+    'Baterai 5000 mAh dan charger 25W mirip',
+    'Kamera utama dapat merekam video hingga resolusi 4K 30fps dan Full HD 60fps',
+    'Lensa ultrawide tidak tersedia pada perekaman video 4K 30 fps dan Full HD 60 fps'
+  ])('guard, tetap HIGH: %s', c => expect(blocks(c)).toBe(true));
+});
+
+// ============================================================
+// BATCH 2 — regression test hasil audit comparative guard
+// ============================================================
+
+describe('ATOMICITY Batch 2: comparative guard — hasil audit', () => {
+  
+
+  test('c9#17: pencahayaan pada dua frame rate boleh MEDIUM', () => {
+    const result = V(
+      'Pencahayaan video 1080p 60 fps tampak lebih gelap dibandingkan 30 fps'
+    );
+
+    expect(result.pass).toBe(true);
+    expect(result.status).toBe('SUSPECT');
+    expect(result.severity).toBe('MEDIUM');
+  });
+
+  test('c2#21: rekomendasi kapasitas storage 256 GB dibanding 128 GB boleh MEDIUM', () => {
+    const result = V(
+      'Rekomendasi memilih varian storage 256 GB dibandingkan 128 GB'
+    );
+
+    expect(result.pass).toBe(true);
+    expect(result.status).toBe('SUSPECT');
+    expect(result.severity).toBe('MEDIUM');
+  });
+
+  test('c2#22: RAM 6 GB dibanding RAM 8 GB boleh MEDIUM', () => {
+  const result = V(
+    'Kapasitas RAM pada dua varian adalah 6 GB dibanding 8 GB'
+  );
+
+  expect(result.pass).toBe(true);
+  expect(result.status).toBe('SUSPECT');
+  expect(result.severity).toBe('MEDIUM');
+});
+  test('guard: RAM dan storage bukan atribut yang sama', () => {
+    const result = V(
+      'RAM 8 GB dibandingkan storage 256 GB'
+    );
+
+    expect(result.pass).toBe(false);
+    expect(result.status).toBe('SUSPECT');
+    expect(result.severity).toBe('HIGH');
+  });
+});
