@@ -26,6 +26,13 @@
 //                    + co-occurrence + sampel karantina). Berbeda dari
 //                    --filter yang hanya untuk GROUNDING/PROVENANCE.
 //
+//   Tambah --include-flags pada --audit untuk menyertakan item DITERIMA yang
+//   membawa flag non-blocking (SUSPECT LOW/MEDIUM) dari aturan itu. Laporan
+//   lalu mengelompokkan per hasil, per code, dan per alasan (reason), dan
+//   sampel diambil per alasan, bukan per run.
+//   npx tsx scripts/replay-run.ts --all --audit ATOMICITY --include-flags --sample 8
+//   npx tsx scripts/replay-run.ts --all --audit ASSESSMENT --include-flags --full
+//
 //   Tambah --duplicates untuk menjalankan DuplicateValidator.detect()
 //   di atas evidence yang lolos validator. ID evidence di output ini
 //   SINTETIS (format "c<chunk>:<pos>") dan hanya stabil DALAM SATU REPLAY;
@@ -133,6 +140,7 @@ interface BlockingDetail {
   rule: string;
   reason: string;
   severity: string;
+  code?: string;          // BARU: QUASI_LITERAL, PRODUCT_VETO, dst.
 }
 
 interface ItemDecision {
@@ -149,6 +157,9 @@ interface ItemDecision {
   blocking: string[];     // aturan yang menyebabkan quarantine
   blockingDetails: BlockingDetail[];  // BARU: reason detail per rule
   flags: string[];        // aturan non-PASS yang TIDAK memblokir (item diterima)
+  // BARU: reason/severity/code untuk aturan non-PASS yang TIDAK memblokir
+  // (hanya terisi bila accepted). Opsional: simpanan lama tidak punya.
+  flagDetails?: BlockingDetail[];
   reason: string;
   // BARU: dipakai mode --filter untuk diagnosa excerpt vs SRT
   chunkText?: string;
@@ -537,10 +548,11 @@ function replayRun(run: RunRecord, withDuplicates: boolean = false): ReplayResul
       const blockingResults = report.results.filter(isBlocking);
       const blocking = blockingResults.map(r => r.rule);
       // BARU: kumpulkan reason+severity untuk breakdown diagnosa.
-      const blockingDetails: BlockingDetail[] = blockingResults.map(r => ({
+            const blockingDetails: BlockingDetail[] = blockingResults.map(r => ({
         rule: r.rule,
         reason: r.reason ?? '',
-        severity: r.severity ?? ''
+        severity: r.severity ?? '',
+        code: r.code
       }));
       const flags = report.accepted
         ? Array.from(new Set(
@@ -548,6 +560,17 @@ function replayRun(run: RunRecord, withDuplicates: boolean = false): ReplayResul
               .filter(r => r.status !== 'PASS' && !isBlocking(r))
               .map(r => (r as { code?: string }).code ?? r.rule)
           ))
+        : [];
+      // BARU: detail per flag (sumber analisis --include-flags)
+      const flagDetails: BlockingDetail[] = report.accepted
+        ? report.results
+            .filter(r => r.status !== 'PASS' && !isBlocking(r))
+            .map(r => ({
+              rule: r.rule,
+              reason: r.reason ?? '',
+              severity: r.severity ?? '',
+              code: r.code
+            }))
         : [];
       // evidence-validator memblokir sesuatu yang menurut aturan blocking di sini lolos?
       if (!report.accepted && blocking.length === 0) acceptLogicMismatch++;
@@ -568,7 +591,8 @@ function replayRun(run: RunRecord, withDuplicates: boolean = false): ReplayResul
         excerpt: String(ev.source_excerpt ?? ''),
         blocking: report.accepted ? [] : Array.from(new Set(blocking)),
         blockingDetails,  // BARU
-        flags,  
+        flags,
+        flagDetails,  
         reason: report.quarantineReason ?? '',
         // BARU:
         chunkText: context.chunkText,
@@ -885,118 +909,162 @@ function extractQuotedKeywords(reason: string): string[] {
     .filter(Boolean);
 }
 
+// Detail yang relevan untuk satu item: karantina -> alasan blokir,
+// diterima -> alasan flag (hanya dipakai bila --include-flags).
+function detailsOf(it: ItemDecision): BlockingDetail[] {
+  return it.accepted ? (it.flagDetails ?? []) : (it.blockingDetails ?? []);
+}
+
+// Samakan reason yang hanya beda kata pemicu / type, supaya bisa dihitung.
+function normalizeReason(reason: string): string {
+  return reason
+    .replace(/\[kata:[^\]]*\]/gi, '[kata: …]')
+    .replace(/^Type [A-Z_]+/, 'Type *')
+    .trim();
+}
+
+// n item tersebar merata (bukan n pertama, yang bias ke run awal).
+function spread<T>(arr: T[], n: number): T[] {
+  if (arr.length <= n) return arr;
+  const step = arr.length / n;
+  return Array.from({ length: n }, (_, i) => arr[Math.floor(i * step)]);
+}
+
 interface AuditStats {
   total: number;
+  byOutcome: Record<string, number>;
   byType: Record<string, number>;
   byKeyword: Record<string, number>;
+  byCode: Record<string, number>;
+  byReason: Record<string, number>;
   byCoOccurrence: Record<string, number>;
 }
 
-function collectAudit(results: ReplayResult[], rule: string): AuditStats {
+function collectAudit(results: ReplayResult[], rule: string, includeFlags = false): AuditStats {
   const stats: AuditStats = {
-    total: 0,
-    byType: {},
-    byKeyword: {},
-    byCoOccurrence: {}
+    total: 0, byOutcome: {}, byType: {}, byKeyword: {},
+    byCode: {}, byReason: {}, byCoOccurrence: {}
   };
+  const inc = (o: Record<string, number>, k: string) => { o[k] = (o[k] ?? 0) + 1; };
 
   for (const r of results) {
     for (const it of r.items) {
-      if (it.accepted) continue; // hanya karantina
-      const details = it.blockingDetails ?? [];
+      if (it.accepted && !includeFlags) continue;
+      const details = detailsOf(it);
       const matched = details.filter(d => d.rule === rule);
       if (matched.length === 0) continue;
 
       stats.total++;
-
-      const type = it.type || 'UNKNOWN';
-      stats.byType[type] = (stats.byType[type] ?? 0) + 1;
+      inc(stats.byOutcome, it.accepted ? 'diterima+flag' : 'karantina');
+      inc(stats.byType, it.type || 'UNKNOWN');
 
       for (const m of matched) {
-        for (const kw of extractQuotedKeywords(m.reason)) {
-          stats.byKeyword[kw] = (stats.byKeyword[kw] ?? 0) + 1;
-        }
+        for (const kw of extractQuotedKeywords(m.reason)) inc(stats.byKeyword, kw);
+        inc(stats.byCode, m.code ?? '-');
+        inc(stats.byReason, normalizeReason(m.reason));
       }
-
       for (const d of details) {
-        if (d.rule === rule) continue;
-        stats.byCoOccurrence[d.rule] = (stats.byCoOccurrence[d.rule] ?? 0) + 1;
+        if (d.rule !== rule) inc(stats.byCoOccurrence, d.rule);
       }
     }
   }
-
   return stats;
+}
+
+function printAuditEntry(r: ReplayResult, it: ItemDecision, rule: string): void {
+  const all = detailsOf(it);
+  const detail = all.find(d => d.rule === rule)!;
+  const others = all.filter(d => d.rule !== rule).map(d => d.rule).join('+');
+  const kw = extractQuotedKeywords(detail.reason);
+  console.log(
+    `\n[${r.run.run_id.slice(11, 19)} c${it.chunk}#${it.pos}] ${it.accepted ? 'FLAG' : 'KARANTINA'} ` +
+    `type=${it.type}  sev=${detail.severity}` +
+    `${detail.code ? `  code=${detail.code}` : ''}${others ? `  co=${others}` : ''}`
+  );
+  console.log(`  CLAIM   : ${trunc(it.claim, 140)}`);
+  console.log(`  EXCERPT : ${trunc(it.excerpt, 140)}`);
+  console.log(`  REASON  : ${trunc(detail.reason, 220)}`);
+  if (kw.length > 0) console.log(`  KEYWORDS: ${kw.join(', ')}`);
 }
 
 function printAuditSamples(
   results: ReplayResult[],
   rule: string,
   full: boolean,
-  maxPerRun: number
+  maxPer: number,
+  includeFlags = false
 ): void {
-  const stats = collectAudit(results, rule);
+  const stats = collectAudit(results, rule, includeFlags);
 
   console.log('='.repeat(78));
-  console.log(`AUDIT: ${rule}  (agregat ${stats.total} entri karantina dari ${results.length} run)`);
+  console.log(
+    `AUDIT: ${rule}  (agregat ${stats.total} entri ${includeFlags ? 'karantina + diterima-flag' : 'karantina'} ` +
+    `dari ${results.length} run)`
+  );
   console.log('='.repeat(78));
 
   if (stats.total === 0) {
-    console.log('\n  (tidak ada item yang dikarantina oleh rule ini)');
+    console.log('\n  (tidak ada item untuk aturan ini)');
     return;
   }
 
-  console.log('\n  Per type:');
-  for (const [k, v] of Object.entries(stats.byType).sort((a, b) => b[1] - a[1])) {
-    console.log(`    ${pad(k, 22)}${v}`);
-  }
+  const section = (title: string, o: Record<string, number>, limit = 40, width = 22) => {
+    const entries = Object.entries(o).sort((a, b) => b[1] - a[1]);
+    if (entries.length === 0) return;
+    console.log(`\n  ${title}:`);
+    for (const [k, v] of entries.slice(0, limit)) console.log(`    ${pad(k, width)}${v}`);
+    if (entries.length > limit) console.log(`    ... ${entries.length - limit} lagi`);
+  };
 
-  if (Object.keys(stats.byKeyword).length > 0) {
-    console.log('\n  Per keyword (dari reason [kata: ...]):');
-    const sorted = Object.entries(stats.byKeyword).sort((a, b) => b[1] - a[1]);
-    for (const [k, v] of sorted.slice(0, 40)) {
-      console.log(`    ${pad(k, 22)}${v}`);
-    }
-    if (sorted.length > 40) console.log(`    ... ${sorted.length - 40} keyword lagi`);
-  }
-
-  if (Object.keys(stats.byCoOccurrence).length > 0) {
-    console.log('\n  Co-occurrence dengan rule lain:');
-    for (const [k, v] of Object.entries(stats.byCoOccurrence).sort((a, b) => b[1] - a[1])) {
-      console.log(`    ${pad(k, 22)}${v}`);
-    }
+  if (includeFlags) section('Per hasil', stats.byOutcome);
+  section('Per type', stats.byType);
+  section('Per code', stats.byCode);
+  section('Per keyword (dari reason [kata: ...])', stats.byKeyword);
+  section('Co-occurrence dengan rule lain', stats.byCoOccurrence);
+  // Reason panjang: tampilkan jumlah dulu, teks dipotong.
+  {
+    const entries = Object.entries(stats.byReason).sort((a, b) => b[1] - a[1]);
+    console.log('\n  Per alasan (reason ternormalisasi):');
+    for (const [k, v] of entries.slice(0, 25)) console.log(`    ${pad(v, 6)}${trunc(k, 150)}`);
+    if (entries.length > 25) console.log(`    ... ${entries.length - 25} alasan lagi`);
   }
 
   console.log('\n' + '='.repeat(78));
-  console.log('  SAMPEL PER RUN');
+  console.log(includeFlags ? '  SAMPEL PER ALASAN' : '  SAMPEL PER RUN');
   console.log('='.repeat(78));
 
-  for (const r of results) {
-    const matched = r.items.filter(it => {
-      if (it.accepted) return false;
-      return (it.blockingDetails ?? []).some(d => d.rule === rule);
-    });
-    if (matched.length === 0) continue;
-
-    const shown = full ? matched : matched.slice(0, maxPerRun);
-    console.log(`\n--- run ${r.run.run_id}  review=${r.run.review_id ?? '-'}  (${matched.length} entri) ---`);
-
-    for (const it of shown) {
-      const detail = (it.blockingDetails ?? []).find(d => d.rule === rule)!;
-      const otherRules = (it.blockingDetails ?? [])
-        .filter(d => d.rule !== rule)
-        .map(d => d.rule)
-        .join('+');
-      const kw = extractQuotedKeywords(detail.reason);
-      console.log(
-        `\n[c${it.chunk}#${it.pos}] type=${it.type}  sev=${detail.severity}` +
-        `${otherRules ? `  co=${otherRules}` : ''}`
-      );
-      console.log(`  CLAIM   : ${trunc(it.claim, 140)}`);
-      console.log(`  EXCERPT : ${trunc(it.excerpt, 140)}`);
-      console.log(`  REASON  : ${trunc(detail.reason, 220)}`);
-      if (kw.length > 0) console.log(`  KEYWORDS: ${kw.join(', ')}`);
+  if (includeFlags) {
+    // Alasan adalah sumbu yang berguna untuk flag (sedikit kalimat tetap).
+    const groups = new Map<string, Array<{ r: ReplayResult; it: ItemDecision }>>();
+    for (const r of results) {
+      for (const it of r.items) {
+        const m = detailsOf(it).find(d => d.rule === rule);
+        if (!m) continue;
+        const k = normalizeReason(m.reason);
+        const arr = groups.get(k) ?? [];
+        arr.push({ r, it });
+        groups.set(k, arr);
+      }
     }
+    for (const [reason, arr] of [...groups].sort((a, b) => b[1].length - a[1].length)) {
+      console.log(`\n--- ${arr.length}x  ${trunc(reason, 150)}`);
+      const shown = full ? arr : spread(arr, maxPer);
+      for (const { r, it } of shown) printAuditEntry(r, it, rule);
+      if (!full && arr.length > shown.length) {
+        console.log(`  ... ${arr.length - shown.length} entri lagi untuk alasan ini (pakai --full)`);
+      }
+    }
+    return;
+  }
 
+  for (const r of results) {
+    const matched = r.items.filter(
+      it => !it.accepted && (it.blockingDetails ?? []).some(d => d.rule === rule)
+    );
+    if (matched.length === 0) continue;
+    const shown = full ? matched : matched.slice(0, maxPer);
+    console.log(`\n--- run ${r.run.run_id}  review=${r.run.review_id ?? '-'}  (${matched.length} entri) ---`);
+    for (const it of shown) printAuditEntry(r, it, rule);
     if (!full && matched.length > shown.length) {
       console.log(`  ... ${matched.length - shown.length} entri lagi di run ini (pakai --full untuk semua)`);
     }
@@ -1570,6 +1638,11 @@ function main(): void {
     );
     process.exit(1);
   }
+  const includeFlags = flag('--include-flags');
+  if (includeFlags && !auditRule) {
+    console.error('--include-flags hanya bermakna bersama --audit <RULE>.');
+    process.exit(1);
+  }
   const AUDIT_RULES_VALID = [
     'ASSESSMENT', 'ATOMICITY', 'VALUE', 'GROUNDING', 'PROVENANCE'
   ];
@@ -1625,7 +1698,11 @@ function main(): void {
   }
 
   if (auditRule) {
-    printAuditSamples(results, auditRule, flag('--full'), Number.isFinite(sampleN) ? sampleN : 10);
+    printAuditSamples(
+      results, auditRule, flag('--full'),
+      Number.isFinite(sampleN) ? sampleN : 10,
+      includeFlags
+    );
   }
 
   if (flag('--ambiguous-report')) {
