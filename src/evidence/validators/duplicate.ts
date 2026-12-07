@@ -690,12 +690,37 @@ function resolveSubstringOccurrence(
   const excerptA = normalizeForSearch(String(evidenceA.source_excerpt ?? ''));
   const excerptB = normalizeForSearch(String(evidenceB.source_excerpt ?? ''));
 
-  // Tentukan pemenang: excerpt yang lebih panjang (superset).
-  const aContainsB = excerptA.includes(excerptB);
   // Kalau excerptA === excerptB kita tidak akan sampai ke sini (sudah
   // ditangani isExcerptSame). Jadi aContainsB dan bContainsA bersifat
   // mutually exclusive di sini.
-  const kept = aContainsB ? evidenceA : evidenceB;
+  const aContainsB = excerptA.includes(excerptB);
+  const keptEv = aContainsB ? evidenceA : evidenceB;
+  const droppedEv = keptEv === evidenceA ? evidenceB : evidenceA;
+
+  // Inverse FACT→OPINION (7 pair, 4 OPINION unik) dan MEASUREMENT→OPINION (1)
+  // SENGAJA tetap KEEP_BEST. Diaudit pada 7 pair: OPINION yang di-drop adalah
+  // parafrase evaluatif atas FACT yang sama, dan kata evaluatifnya masih ada
+  // di excerpt FACT yang dipertahankan. Catatan: reviewer_assessment OPINION
+  // itu hilang dari sisi scoring; diterima sebagai redundan.
+  const T = (x: EvidenceItem) => String(x.type ?? '').toUpperCase();
+  if (
+    T(keptEv) !== T(droppedEv) &&
+    ((T(droppedEv) === 'FACT') ||
+     (T(keptEv) === 'OPINION' && T(droppedEv) !== 'OPINION'))
+  ) {
+    return {
+      evidence_id_a: evidenceA.evidence_id || '',
+      evidence_id_b: evidenceB.evidence_id || '',
+      action: 'PRESERVE',
+      reason:
+        'Source occurrence sama dan excerpt substring, tetapi type berbeda ' +
+        `(kept ${T(keptEv)}, dropped ${T(droppedEv)}) -- evidence yang ` +
+        'di-drop berisi fakta atau observasi yang tidak boleh hilang. ' +
+        'Preserve.'
+    };
+  }
+
+  // Tentukan pemenang: excerpt yang lebih panjang (superset).
   const keptExcerpt = aContainsB ? excerptA : excerptB;
   const droppedExcerpt = aContainsB ? excerptB : excerptA;
 
@@ -709,7 +734,7 @@ function resolveSubstringOccurrence(
       `karena mengandung lebih banyak konteks. ` +
       `Kept: "${keptExcerpt.slice(0, 60)}${keptExcerpt.length > 60 ? '…' : ''}", ` +
       `dropped: "${droppedExcerpt.slice(0, 60)}${droppedExcerpt.length > 60 ? '…' : ''}".`,
-    keptId: kept.evidence_id || ''
+    keptId: keptEv.evidence_id || ''
   };
 }
 
