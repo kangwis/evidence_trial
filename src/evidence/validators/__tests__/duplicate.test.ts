@@ -696,21 +696,110 @@ describe('DUPLICATE VALIDATOR', () => {
 });
 
 describe('resolveSubstringOccurrence: type guard', () => {
-  // Harus PRESERVE (penjaga aktif)
-  test('FACT di-drop oleh OPINION yang lebih panjang → PRESERVE', () => {
-    // kept=OPINION, dropped=FACT
+  const COORDS = { chunk_index: 1, segment_start_index: 100, segment_end_index: 100 };
+
+  const ev = (
+    id: string,
+    type: string,
+    excerpt: string
+  ): EvidenceItem => ({
+    evidence_id: id,
+    topic: 'camera',
+    subtopic: 'main_camera',
+    type,
+    claim: `claim ${id}`,
+    value: null,
+    unit: null,
+    context: null,
+    comparison_target: null,
+    reviewer_assessment: null,
+    certainty: 'explicit',
+    source_excerpt: excerpt,
+    source_coordinates: COORDS
   });
+
+  const LONG_OPINION =
+    'reviewer menyayangkan kamera selfie baru bisa merekam video Full HD 30 fps';
+  const SHORT_FACT =
+    'kamera selfie baru bisa merekam video Full HD 30 fps';
+
+  // ---------- Penjaga aktif: 4 kasus harus PRESERVE ----------
+
+  test('FACT di-drop oleh OPINION → PRESERVE', () => {
+    const result = DuplicateValidator.detect([
+      ev('E_FACT', 'FACT', SHORT_FACT),
+      ev('E_OPINION', 'OPINION', LONG_OPINION)
+    ]);
+    expect(result.duplicatePairs).toHaveLength(1);
+    expect(result.duplicatePairs[0].action).toBe('PRESERVE');
+    expect(result.duplicatePairs[0].keptId).toBeUndefined();
+  });
+
   test('OBSERVATION di-drop oleh OPINION → PRESERVE', () => {
-    // kept=OPINION, dropped=OBSERVATION
+    const result = DuplicateValidator.detect([
+      ev('E_OBS', 'OBSERVATION', 'gyro tidak memiliki masalah saat pengujian'),
+      ev('E_OPINION', 'OPINION',
+        'aman, presisinya mantap, jadi gyro tidak memiliki masalah saat pengujian')
+    ]);
+    expect(result.duplicatePairs).toHaveLength(1);
+    expect(result.duplicatePairs[0].action).toBe('PRESERVE');
   });
+
   test('FACT di-drop oleh RECOMMENDATION → PRESERVE', () => {
-    // kept=RECOMMENDATION, dropped=FACT
+    const result = DuplicateValidator.detect([
+      ev('E_FACT', 'FACT', 'handphone 3 jutaan'),
+      ev('E_REC', 'RECOMMENDATION',
+        'handphone 3 jutaan dari Samsung yang mungkin bisa dipertimbangkan')
+    ]);
+    expect(result.duplicatePairs).toHaveLength(1);
+    expect(result.duplicatePairs[0].action).toBe('PRESERVE');
   });
+
   test('FACT di-drop oleh OBSERVATION → PRESERVE', () => {
-    // kept=OBSERVATION, dropped=FACT
+    const result = DuplicateValidator.detect([
+      ev('E_FACT', 'FACT', 'punya IP rating IP67'),
+      ev('E_OBS', 'OBSERVATION', 'punya IP rating IP67, ini sebuah upgrade')
+    ]);
+    expect(result.duplicatePairs).toHaveLength(1);
+    expect(result.duplicatePairs[0].action).toBe('PRESERVE');
   });
-  // Harus tetap KEEP_BEST (penjaga sengaja tidak diperluas)
-  test('type sama, substring occurrence → tetap KEEP_BEST', () => {});
-  test('FACT kept, OPINION dropped → tetap KEEP_BEST (keputusan audit)', () => {});
-  test('MEASUREMENT kept, OPINION dropped → tetap KEEP_BEST', () => {});
+
+  // ---------- Penjaga sengaja tidak diperluas: 3 kasus tetap KEEP_BEST ----------
+
+  test('type sama, substring occurrence → tetap KEEP_BEST', () => {
+    const result = DuplicateValidator.detect([
+      ev('E_A', 'FACT', 'Exynos 1380'),
+      ev('E_B', 'FACT', 'Sekelas Exynos 1380 yang berpaprikasi 5nm')
+    ]);
+    expect(result.duplicatePairs).toHaveLength(1);
+    expect(result.duplicatePairs[0].action).toBe('KEEP_BEST');
+    expect(result.duplicatePairs[0].keptId).toBe('E_B');
+  });
+
+  test('FACT kept, OPINION dropped → tetap KEEP_BEST (keputusan audit)', () => {
+    const result = DuplicateValidator.detect([
+      ev('E_FACT', 'FACT', 'dukungan software yang panjang hingga 6 tahun'),
+      ev('E_OPINION', 'OPINION', 'dukungan software yang panjang')
+    ]);
+    expect(result.duplicatePairs).toHaveLength(1);
+    expect(result.duplicatePairs[0].action).toBe('KEEP_BEST');
+    expect(result.duplicatePairs[0].keptId).toBe('E_FACT');
+  });
+
+  test('MEASUREMENT kept, OPINION dropped → tetap KEEP_BEST', () => {
+    const result = DuplicateValidator.detect([
+      ev('E_MEAS', 'MEASUREMENT', 'refresh rate super mulus 120 Hz'),
+      ev('E_OPINION', 'OPINION', 'refresh rate super mulus 120 Hz')
+    ]);
+    // Excerpt sama → jalur resolveIdenticalOccurrence, bukan substring.
+    // Untuk menguji substring pada MEASUREMENT, pakai excerpt berbeda:
+    const result2 = DuplicateValidator.detect([
+      ev('E_MEAS', 'MEASUREMENT',
+        'dengan refresh rate yang sudah super mulus 120 Hz'),
+      ev('E_OPINION', 'OPINION', 'refresh rate yang sudah super mulus 120 Hz')
+    ]);
+    expect(result2.duplicatePairs).toHaveLength(1);
+    expect(result2.duplicatePairs[0].action).toBe('KEEP_BEST');
+    expect(result2.duplicatePairs[0].keptId).toBe('E_MEAS');
+  });
 });
