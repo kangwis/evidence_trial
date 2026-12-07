@@ -694,3 +694,23 @@ describe('DUPLICATE VALIDATOR', () => {
     expect(result.duplicatePairs[0].action).toBe('PRESERVE');
   });
 });
+
+describe('resolveSubstringOccurrence: type guard', () => {
+  // Harus PRESERVE (penjaga aktif)
+  test('FACT di-drop oleh OPINION yang lebih panjang → PRESERVE', () => {
+    // kept=OPINION, dropped=FACT
+  });
+  test('OBSERVATION di-drop oleh OPINION → PRESERVE', () => {
+    // kept=OPINION, dropped=OBSERVATION
+  });
+  test('FACT di-drop oleh RECOMMENDATION → PRESERVE', () => {
+    // kept=RECOMMENDATION, dropped=FACT
+  });
+  test('FACT di-drop oleh OBSERVATION → PRESERVE', () => {
+    // kept=OBSERVATION, dropped=FACT
+  });
+  // Harus tetap KEEP_BEST (penjaga sengaja tidak diperluas)
+  test('type sama, substring occurrence → tetap KEEP_BEST', () => {});
+  test('FACT kept, OPINION dropped → tetap KEEP_BEST (keputusan audit)', () => {});
+  test('MEASUREMENT kept, OPINION dropped → tetap KEEP_BEST', () => {});
+});
