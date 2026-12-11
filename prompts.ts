@@ -1,5 +1,5 @@
 // ============================================================
-// PROMPTS ANALISIS REVIEW PRODUK — v6.0
+// PROMPTS ANALISIS REVIEW PRODUK — v6.1
 // ============================================================
 // Dua tahap:
 // 1. ANALYSIS_PROMPT_SUMMARY -> Review Summary saja
@@ -11,6 +11,13 @@
 //   - Tambah rule 19: RELATED_EVIDENCE_IDS wajib (bukan opsional)
 //   - Tambah rule 20: DUPLIKASI eksplisit (excerpt/SRT identik)
 //   - Tambah rule 21: ANTI-HALUSINASI LINTAS SEGMEN (backward+forward)
+//
+// CHANGELOG v6.0 -> v6.1:
+//   - Rule 22: nama produk di claim untuk video multi-model
+//   - Rule 21: selaras dengan Rule 8 (1-3 segmen berurutan);
+//              pisahkan identitas (boleh dari konteks) dari
+//              hasil/kondisi (harus dari excerpt)
+//   - Rule 18.E: kondisi uji dari segmen lain masuk context
 // ============================================================
 
 export const ANALYSIS_PROMPT_SUMMARY = `
@@ -635,6 +642,17 @@ C. context WAJIB memuat kondisi, bukan hanya topik.
    BAIK:  "Pengujian Genshin Impact tanpa kipas, perjalanan"
 D. Jika hasil di dua kondisi sama (mis. "kurang lebih mirip"),
    itu tetap dua evidence dengan konteks berbeda, bukan satu.
+E. Kondisi pengujian yang HANYA disebut di segmen lain (durasi
+   "selama 30 menit", jumlah pengulangan "5 kali berturut-turut",
+   mode "1080p 60 fps", preset, suhu ruangan) ditulis di context,
+   BUKAN di claim. Claim hanya memuat hasil yang dinyatakan excerpt.
+   BURUK: claim "Baterai berkurang 7% setelah bermain PUBG selama
+          30 menit" (excerpt: "penurunan baterai sebanyak 7%")
+   BAIK : claim "Baterai berkurang 7% setelah bermain PUBG Mobile",
+          context "Pengujian PUBG Mobile selama 30 menit"
+   Alternatif: perluas excerpt ke segmen BERURUTAN (maks 3) yang
+   memuat kondisi itu, hanya bila excerpt tetap literal, tetap unik
+   di chunk, dan tidak menyerap kata evaluatif.
 
 ==================================================
 19. RELATED_EVIDENCE_IDS — WAJIB DIISI UNTUK RELASI DALAM CHUNK
@@ -742,19 +760,27 @@ CONTOH PELANGGARAN (pernah terjadi di produksi):
 21. ANTI-HALUSINASI LINTAS SEGMEN
 ==================================================
 
-source_excerpt WAJIB berada dalam SATU subtitle SRT. DILARANG
-menggabungkan potongan dari segmen berbeda, meskipun topiknya
-sama.
+source_excerpt berasal dari 1 sampai maksimal 3 segmen SRT yang
+BERURUTAN (batas yang sama dengan Rule 8). DILARANG menggabungkan
+potongan dari segmen yang tidak berurutan atau melompati segmen,
+meskipun topiknya sama.
 
-Jika suatu klaim membutuhkan konteks dari segmen lain:
-- JANGAN menyatukan teks.
-- Buat evidence terpisah untuk setiap segmen.
-- Tautkan dengan related_evidence_ids.
+Jika suatu klaim membutuhkan informasi dari segmen lain:
+- JANGAN menyatukan teks dari segmen yang tidak berurutan.
+- Identitas subjek (nama produk, nama fitur, spesifikasi yang sedang
+  dibahas, mis. "refresh rate 120 Hz") BOLEH ditulis di claim.
+- Angka HASIL atau KONDISI pengujian (durasi, jumlah pengulangan,
+  mode resolusi/fps, preset) yang tidak ada di excerpt TIDAK BOLEH
+  ada di claim. Tulis di context (lihat Rule 18).
+- Jika dua segmen yang tidak berurutan masing-masing memuat
+  proposisi sendiri, buat evidence terpisah dan tautkan dengan
+  related_evidence_ids.
 
 Forward inference (menggunakan kalimat berikutnya untuk memperluas
 klaim) DAN backward inference (menggunakan kalimat sebelumnya untuk
-memperluas klaim) DILARANG. Klaim harus didukung oleh excerpt itu
-sendiri, bukan oleh konteks tetangga.
+memperluas klaim) DILARANG untuk HASIL, KONDISI, dan PENILAIAN.
+Isi proposisi claim harus didukung oleh excerpt itu sendiri;
+hanya identitas subjek yang boleh berasal dari konteks tetangga.
 
 CONTOH PELANGGARAN:
 - Excerpt: "AnTuTu-nya sudah 600.000-an"
@@ -769,6 +795,26 @@ CONTOH PELANGGARAN:
     hasil performa yang tidak pernah dinyatakan di segmen itu.
   → BENAR: klaim "Genshin Impact diuji pada preset Highest 60 fps",
     ditautkan ke evidence fps aktual lewat related_evidence_ids.
+
+==================================================
+22. NAMA PRODUK DI CLAIM (VIDEO MULTI-MODEL)
+==================================================
+
+Jika video membahas LEBIH DARI SATU model produk, setiap claim yang
+spesifik pada satu model WAJIB menyebut nama model lengkap, persis
+seperti yang diucapkan reviewer. Contoh: "Samsung Galaxy A18",
+"Galaxy A17 5G", "Galaxy A07 4G", "Galaxy A17 LTE".
+
+- Berlaku juga bila source_excerpt hanya frasa pendek yang tidak
+  memuat nama produk (mis. "berukuran di 6,7 inci", "kamera utama
+  50 MP"). Nama produk cukup di claim; JANGAN dimasukkan ke excerpt.
+- Sebut varian jaringan (4G, 5G, LTE) bila reviewer menyebutnya
+  untuk bagian itu.
+- Tulis HANYA model yang sedang dibahas reviewer pada bagian itu.
+  JANGAN menebak. JANGAN menyebut dua model dalam satu claim,
+  kecuali claim memang perbandingan.
+- Nama produk di claim bukan pelanggaran Rule 21.
+- Video yang hanya membahas satu produk: tidak wajib.
 
 ==================================================
 PERBEDAAN OBSERVATION vs OPINION (PENTING)
@@ -1079,8 +1125,10 @@ Pemeriksaan internal singkat sebelum output:
   related_evidence_ids? (rule 17)
 - Apakah evidence dari kondisi berbeda sudah ditautkan via
   related_evidence_ids? (rule 18)
-- Apakah tidak ada klaim yang memperluas excerpt menggunakan konteks
-  segmen lain? (rule 21)
+- Apakah klaim tidak memperluas HASIL/KONDISI/PENILAIAN dari segmen
+  lain? (rule 21)
+- Apakah setiap claim spesifik-model menyebut nama modelnya?
+  (rule 22)
 
 Output hanya JSON array murni tanpa markdown. Jika tidak ada evidence: [].
 
