@@ -530,6 +530,7 @@ export const AtomicityValidator = {
           pass: false,
           status: 'SUSPECT',
           rule: 'ATOMICITY',
+          code: 'VARIANT_PRICE_EXTRA_FACT',
           reason:
             'Price claim memuat fakta pengukuran independen di luar identitas varian',
           severity: 'HIGH'
@@ -540,6 +541,7 @@ export const AtomicityValidator = {
         pass: true,
         status: 'SUSPECT',
         rule: 'ATOMICITY',
+        code: 'VARIANT_PRICE',
         reason:
           'Price claim dengan identifikasi varian — satu proposisi harga',
         severity: 'MEDIUM'
@@ -565,6 +567,7 @@ export const AtomicityValidator = {
         pass: false,
         status: 'SUSPECT',
         rule: 'ATOMICITY',
+        code: 'FACT_OUTSIDE_FRAGMENT',
         reason: 'Fakta pengukuran independen berada di luar fragmen atomic yang dikenali',
         severity: 'HIGH'
       };
@@ -611,6 +614,7 @@ export const AtomicityValidator = {
         pass: true,
         status: 'SUSPECT',
         rule: 'ATOMICITY',
+        code: 'ALT_ATAU',
         reason: 'Multi-value dihubungkan dengan "atau" — kemungkinan alternatif penulisan nilai yang sama',
         severity: 'MEDIUM'
       };
@@ -632,6 +636,7 @@ export const AtomicityValidator = {
           pass: true,
           status: 'SUSPECT',
           rule: 'ATOMICITY',
+          code: 'COMPARATIVE',
           reason: 'Dua nilai satuan sama dalam klaim komparatif — satu metrik, dua objek pembanding',
           severity: 'MEDIUM'
         };
@@ -645,6 +650,7 @@ export const AtomicityValidator = {
         pass: false,
         status: 'SUSPECT',
         rule: 'ATOMICITY',
+        code: 'MULTI_VALUE',
         reason:
           'Multi-value dengan satuan terdeteksi — dua nilai berbeda dalam satu klaim',
         severity: 'HIGH'
@@ -663,6 +669,7 @@ export const AtomicityValidator = {
         pass: false,
         status: 'SUSPECT',
         rule: 'ATOMICITY',
+        code: 'OUTCOME_LIST',
         reason:
           'Daftar tiga atau lebih dampak/hasil pengamatan independen dalam satu klaim',
         severity: 'HIGH'
@@ -682,6 +689,7 @@ export const AtomicityValidator = {
         pass: true,
         status: 'SUSPECT',
         rule: 'ATOMICITY',
+        code: 'ENUMERATION',
         reason: hasNumberOrUnit
           ? 'Comma-list 3+ item dengan nilai numerik — enumeration (bukan compound faktual)'
           : 'Comma-list 3+ item — enumeration (bukan compound faktual)',
@@ -724,6 +732,7 @@ export const AtomicityValidator = {
              pass: false,
              status: 'SUSPECT',
              rule: 'ATOMICITY',
+             code: 'CHIPSET_PLUS_FACT',
              reason:
               'Identitas chipset dan fakta spesifikasi terukur merupakan dua fakta independen',
              severity: 'HIGH'
@@ -738,6 +747,7 @@ export const AtomicityValidator = {
             pass: false,
             status: 'SUSPECT',
             rule: 'ATOMICITY',
+            code: 'CONJ_NUMERIC',
             reason:
               'Dua nilai numerik atau lebih dihubungkan dengan "dan" — compound spesifikasi',
             severity: 'HIGH'
@@ -755,6 +765,7 @@ export const AtomicityValidator = {
         pass: true,
         status: 'SUSPECT',
         rule: 'ATOMICITY',
+        code: 'COMMA_CLAUSE',
         reason: 'Comma-list 2 item, perlu review manual',
         severity: 'MEDIUM'
       };
@@ -765,6 +776,7 @@ export const AtomicityValidator = {
         pass: true,
         status: 'SUSPECT',
         rule: 'ATOMICITY',
+        code: 'CONJ_LIGHT',
         reason: 'Indikasi compound ringan, perlu review manual',
         severity: 'MEDIUM'
       };
@@ -786,6 +798,7 @@ export const AtomicityValidator = {
         pass: true,
         status: 'SUSPECT',
         rule: 'ATOMICITY',
+        code: 'ADVERSATIVE',
         reason: 'Klausa kontras/adversatif memuat lebih dari satu kondisi atau penilaian; perlu review manual',
         severity: 'MEDIUM'
       };
