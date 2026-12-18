@@ -129,6 +129,28 @@ describe('DUPLICATE VALIDATOR', () => {
       evidence_id_b: 'E140',
       action: 'KEEP_FIRST'
     });
+  });  // D-01 diperbarui setelah type guard revision (2026-12-18).
+  // Sebelumnya: KEEP_FIRST (OPINION E139 dipertahankan, FACT E140 di-drop).
+  // Sesudah: PRESERVE, karena type guard identik mem-preserve saat
+  // kept=OPINION (OPINION membawa sentimen "kekurangan" yang tidak ada
+  // di claim FACT E140). Audit korpus: 21 FACT→OPINION identik + 4
+  // MEASUREMENT→OPINION identik akan dipelajari terpisah untuk
+  // memastikan apakah OPINION selalu aman hilang.
+  test('D-01: E139/E140 — same occurrence + same excerpt + OPINION vs FACT → PRESERVE (type guard)', () => {
+    const result = DuplicateValidator.detect([
+      E139_FIXTURE,
+      E140_FIXTURE
+    ]);
+
+    expect(result.candidates).toHaveLength(1);
+    expect(result.duplicatePairs).toHaveLength(1);
+
+    expect(result.duplicatePairs[0]).toMatchObject({
+      evidence_id_a: 'E139',
+      evidence_id_b: 'E140',
+      action: 'PRESERVE'
+    });
+    expect(result.duplicatePairs[0].keptId).toBeUndefined();
   });
 
   // ==========================================================
@@ -321,6 +343,34 @@ describe('DUPLICATE VALIDATOR', () => {
       evidence_id_b: 'E002',
       action: 'KEEP_FIRST'
     });
+      test('FACT vs MEASUREMENT (D-06 style, subtopic sama, excerpt identik) -> KEEP_FIRST', () => {
+    const evidenceList: EvidenceItem[] = [
+      {
+        evidence_id: 'E001',
+        topic: 'display',
+        subtopic: 'refresh_rate',
+        type: 'FACT',
+        claim: 'Refresh rate 120Hz',
+        source_excerpt: 'Refresh Rate-nya 120Hz',
+        context: null,
+        source_coordinates: { chunk_index: 8, segment_start_index: 358, segment_end_index: 358 }
+      } as any,
+      {
+        evidence_id: 'E002',
+        topic: 'display',
+        subtopic: 'refresh_rate',
+        type: 'MEASUREMENT',
+        claim: 'Refresh rate 120Hz',
+        source_excerpt: 'Refresh Rate-nya 120Hz',
+        context: null,
+        source_coordinates: { chunk_index: 9, segment_start_index: 358, segment_end_index: 358 }
+      } as any
+    ];
+
+    const result = DuplicateValidator.detect(evidenceList);
+    expect(result.duplicatePairs).toHaveLength(1);
+    expect(result.duplicatePairs[0].action).toBe('KEEP_FIRST');
+  });
   });
 
   // ==========================================================
@@ -801,5 +851,200 @@ describe('resolveSubstringOccurrence: type guard', () => {
     expect(result2.duplicatePairs).toHaveLength(1);
     expect(result2.duplicatePairs[0].action).toBe('KEEP_BEST');
     expect(result2.duplicatePairs[0].keptId).toBe('E_MEAS');
+  });
+});
+
+import { shouldPreserveSubstring, shouldPreserveIdentical, applyTypeGuard } from '../duplicate';
+
+const E = (id: string, type: string) => ({ evidence_id: id, type } as any);
+
+describe('shouldPreserveSubstring', () => {
+  test.each([
+    ['OPINION', 'FACT', true], ['OPINION', 'OBSERVATION', true],
+    ['RECOMMENDATION', 'FACT', true], ['OBSERVATION', 'FACT', true],
+    ['FACT', 'COMPARISON', true], ['FACT', 'RECOMMENDATION', true],
+    ['FACT', 'OPINION', false], ['MEASUREMENT', 'OPINION', false],
+    ['FACT', 'FACT', false], ['OPINION', '', false]
+  ])('kept=%s dropped=%s -> %s', (k, d, want) =>
+    expect(shouldPreserveSubstring(E('k', k), E('d', d))).toBe(want));
+});
+
+describe('shouldPreserveIdentical', () => {
+  test.each([
+    ['OPINION', 'FACT', true], ['RECOMMENDATION', 'FACT', true],
+    ['FACT', 'COMPARISON', true], ['FACT', 'RECOMMENDATION', true],
+    ['OPINION', 'COMPARISON', true],
+    ['MEASUREMENT', 'FACT', false], ['FACT', 'MEASUREMENT', false],
+    ['FACT', 'CLAIM', false], ['COMPARISON', 'OBSERVATION', false],
+    ['MEASUREMENT', 'OBSERVATION', false], ['FACT', 'OPINION', false],
+    ['FACT', 'FACT', false], ['FACT', '', false]
+  ])('kept=%s dropped=%s -> %s', (k, d, want) =>
+    expect(shouldPreserveIdentical(E('k', k), E('d', d))).toBe(want));
+});
+
+describe('applyTypeGuard (jalur excerpt identik)', () => {
+  const a = E('A', 'OPINION');
+  const b = E('B', 'FACT');
+
+  test('KEEP_FIRST yang membuang FACT -> PRESERVE', () => {
+    const r = applyTypeGuard(
+      { evidence_id_a: 'A', evidence_id_b: 'B', action: 'KEEP_FIRST', reason: 'x', keptId: 'A' } as any,
+      a, b
+    );
+    expect(r.action).toBe('PRESERVE');
+    expect(r.reason).not.toMatch(/substring occurrence/i);
+  });
+
+  test('KEEP_FIRST tanpa keptId dianggap A', () => {
+    const r = applyTypeGuard(
+      { evidence_id_a: 'A', evidence_id_b: 'B', action: 'KEEP_FIRST', reason: 'x' } as any,
+      a, b
+    );
+    expect(r.action).toBe('PRESERVE');
+  });
+
+  test('KEEP_BEST yang membuang OPINION -> tetap KEEP_BEST', () => {
+    const r = applyTypeGuard(
+      { evidence_id_a: 'B', evidence_id_b: 'A', action: 'KEEP_BEST', reason: 'x', keptId: 'B' } as any,
+      b, a
+    );
+    expect(r.action).toBe('KEEP_BEST');
+  });
+
+    test('FACT kept, RECOMMENDATION dropped -> PRESERVE', () => {
+    const r = applyTypeGuard(
+      { evidence_id_a: 'F', evidence_id_b: 'R', action: 'KEEP_FIRST', reason: 'x', keptId: 'F' } as any,
+      E('F', 'FACT'), E('R', 'RECOMMENDATION')
+    );
+    expect(r.action).toBe('PRESERVE');
+  });
+
+  test('FACT kept, MEASUREMENT dropped -> tetap KEEP_FIRST (duplikat sah)', () => {
+    const r = applyTypeGuard(
+      { evidence_id_a: 'F', evidence_id_b: 'M', action: 'KEEP_FIRST', reason: 'x', keptId: 'F' } as any,
+      E('F', 'FACT'), E('M', 'MEASUREMENT')
+    );
+    expect(r.action).toBe('KEEP_FIRST');
+  });
+
+  test('FACT kept, CLAIM dropped -> tetap KEEP_FIRST (CLAIM tidak distinct di jalur identik)', () => {
+    const r = applyTypeGuard(
+      { evidence_id_a: 'F', evidence_id_b: 'C', action: 'KEEP_FIRST', reason: 'x', keptId: 'F' } as any,
+      E('F', 'FACT'), E('C', 'CLAIM')
+    );
+    expect(r.action).toBe('KEEP_FIRST');
+  });
+
+  test('resolusi ber-reason substring occurrence tidak disentuh pembungkus', () => {
+    const res = {
+      evidence_id_a: 'F', evidence_id_b: 'O', action: 'KEEP_BEST',
+      reason: 'Source occurrence sama, excerpt berbeda dengan pola substring (substring occurrence).',
+      keptId: 'F'
+    } as any;
+    expect(applyTypeGuard(res, E('F', 'FACT'), E('O', 'OPINION'))).toBe(res);
+  });
+
+  test('type sama dan PRESERVE/MERGE tidak disentuh', () => {
+    const same = { evidence_id_a: 'A', evidence_id_b: 'B', action: 'KEEP_FIRST', reason: 'x', keptId: 'A' } as any;
+    expect(applyTypeGuard(same, E('A', 'FACT'), E('B', 'FACT'))).toBe(same);
+
+    const pres = { evidence_id_a: 'A', evidence_id_b: 'B', action: 'PRESERVE', reason: 'x' } as any;
+    expect(applyTypeGuard(pres, a, b)).toBe(pres);
+  });
+});
+
+describe('type guard: jalur excerpt identik (integrasi)', () => {
+  const coords = (chunk: number) => ({
+    chunk_index: chunk,
+    segment_start_index: 42,
+    segment_end_index: 42
+  });
+
+  test('OPINION (chunk 1) vs FACT (chunk 2), subtopic sama -> PRESERVE, bukan KEEP_FIRST', () => {
+    const evidenceList: EvidenceItem[] = [
+      {
+        evidence_id: 'E001',
+        topic: 'storage',
+        subtopic: 'ufs',
+        type: 'OPINION',
+        claim: 'Reviewer menyayangkan varian 128 GB masih pakai UFS 2.2',
+        source_excerpt: 'untuk varian yang 128 itu sayangnya dia masih pakai UFS 2.2',
+        context: null,
+        source_coordinates: coords(1)
+      } as any,
+      {
+        evidence_id: 'E002',
+        topic: 'storage',
+        subtopic: 'ufs',
+        type: 'FACT',
+        claim: 'Varian 128 GB menggunakan UFS 2.2',
+        source_excerpt: 'untuk varian yang 128 itu sayangnya dia masih pakai UFS 2.2',
+        context: null,
+        source_coordinates: coords(2)
+      } as any
+    ];
+
+    const result = DuplicateValidator.detect(evidenceList);
+    expect(result.duplicatePairs).toHaveLength(1);
+    expect(result.duplicatePairs[0].action).toBe('PRESERVE');
+  });
+
+  test('FACT (chunk 1) vs OPINION (chunk 2), subtopic sama -> bukan PRESERVE, keptId = FACT', () => {
+    const evidenceList: EvidenceItem[] = [
+      {
+        evidence_id: 'E001',
+        topic: 'storage',
+        subtopic: 'ufs',
+        type: 'FACT',
+        claim: 'Varian 128 GB menggunakan UFS 2.2',
+        source_excerpt: 'untuk varian yang 128 itu sayangnya dia masih pakai UFS 2.2',
+        context: null,
+        source_coordinates: coords(1)
+      } as any,
+      {
+        evidence_id: 'E002',
+        topic: 'storage',
+        subtopic: 'ufs',
+        type: 'OPINION',
+        claim: 'Reviewer menyayangkan varian 128 GB masih pakai UFS 2.2',
+        source_excerpt: 'untuk varian yang 128 itu sayangnya dia masih pakai UFS 2.2',
+        context: null,
+        source_coordinates: coords(2)
+      } as any
+    ];
+
+    const result = DuplicateValidator.detect(evidenceList);
+    expect(result.duplicatePairs).toHaveLength(1);
+    expect(result.duplicatePairs[0].action).not.toBe('PRESERVE');
+    expect(result.duplicatePairs[0].keptId).toBe('E001');
+  });
+
+  test('FACT kept, COMPARISON dropped pada substring -> PRESERVE', () => {
+    const evidenceList: EvidenceItem[] = [
+      {
+        evidence_id: 'E001',
+        topic: 'performance',
+        subtopic: 'storage',
+        type: 'FACT',
+        claim: 'Poco X8 menggunakan UFS 3.1',
+        source_excerpt: 'si X8 ini sendiri masih ada upgrade di bagian tipe storage yang udah pakai UFS 3.1',
+        context: null,
+        source_coordinates: coords(1)
+      } as any,
+      {
+        evidence_id: 'E002',
+        topic: 'performance',
+        subtopic: 'storage',
+        type: 'COMPARISON',
+        claim: 'Poco X8 mendapat upgrade tipe storage dibanding Poco X7',
+        source_excerpt: 'si X8 ini sendiri masih ada upgrade di bagian tipe storage',
+        context: null,
+        source_coordinates: coords(1)
+      } as any
+    ];
+
+    const result = DuplicateValidator.detect(evidenceList);
+    expect(result.duplicatePairs).toHaveLength(1);
+    expect(result.duplicatePairs[0].action).toBe('PRESERVE');
   });
 });
