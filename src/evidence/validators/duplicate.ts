@@ -391,7 +391,7 @@ export const DuplicateValidator = {
 // RESOLVER — Pairwise resolution recommendation
 // ------------------------------------------------------------
 
-function resolveDuplicatePair(
+function resolveDuplicatePairRaw(
   candidate: DuplicateCandidate
 ): DuplicateResolution {
   const { evidenceA, evidenceB } = candidate;
@@ -481,6 +481,16 @@ function resolveDuplicatePair(
   // 4. Source SAME + Context SAME
   //    Gunakan deterministic resolution
   return resolveIdenticalOccurrence(evidenceA, evidenceB);
+}
+
+function resolveDuplicatePair(
+  candidate: DuplicateCandidate
+): DuplicateResolution {
+  return applyTypeGuard(
+    resolveDuplicatePairRaw(candidate),
+    candidate.evidenceA,
+    candidate.evidenceB
+  );
 }
 
 // ------------------------------------------------------------
@@ -648,6 +658,8 @@ function isDistinctAspect(a: EvidenceItem, b: EvidenceItem): boolean {
   return false;
 }
 
+
+
 // ------------------------------------------------------------
 // RESOLVE SUBSTRING OCCURRENCE
 // ------------------------------------------------------------
@@ -666,6 +678,75 @@ function isDistinctAspect(a: EvidenceItem, b: EvidenceItem): boolean {
 // redirectRelatedIds() setelah duplicate gate. Ref milik evidence yang
 // di-drop sendiri akan hilang -- trade-off yang diterima, karena evidence
 // yang di-drop memang duplikat dari kept-evidence.
+// ------------------------------------------------------------
+// TYPE GUARD — satu fungsi bersama untuk jalur substring + identik
+// ------------------------------------------------------------
+// Evidence yang akan di-drop boleh hilang hanya bila OPINION. Alasan:
+// OPINION yang tertelan excerpt non-OPINION adalah parafrase evaluatif,
+// kata evaluatifnya masih ada di excerpt yang dipertahankan (audit 7 pair
+// FACT→OPINION + 1 MEASUREMENT→OPINION). Semua type lain (FACT,
+// OBSERVATION, MEASUREMENT, COMPARISON, CLAIM, RECOMMENDATION) membawa
+// proposisi terstruktur yang tidak boleh hilang.
+// Type kosong/tak dikenal di sisi drop diperlakukan aman (PRESERVE).
+
+const typeOf = (x: EvidenceItem): string => String(x.type ?? '').toUpperCase();
+const DISTINCT_SEMANTICS = new Set(['COMPARISON', 'RECOMMENDATION']);
+
+/** Jalur substring (excerpt berbeda): aturan hasil audit 29→8, ditambah COMPARISON/RECOMMENDATION. */
+export function shouldPreserveSubstring(kept: EvidenceItem, dropped: EvidenceItem): boolean {
+  const k = typeOf(kept), d = typeOf(dropped);
+  if (!k || !d || k === d) return false;
+  return d === 'FACT' || DISTINCT_SEMANTICS.has(d) || (k === 'OPINION' && d !== 'OPINION');
+}
+
+/** Jalur excerpt identik: FACT/MEASUREMENT/OBSERVATION/CLAIM antar sesama = duplikat sah. */
+export function shouldPreserveIdentical(kept: EvidenceItem, dropped: EvidenceItem): boolean {
+  const k = typeOf(kept), d = typeOf(dropped);
+  if (!k || !d || k === d || d === 'OPINION') return false;
+  return DISTINCT_SEMANTICS.has(d) || k === 'OPINION' || k === 'RECOMMENDATION';
+}
+
+/**
+ * Pembungkus untuk SEMUA resolusi pasangan yang memilih pemenang
+ * (KEEP_FIRST / KEEP_BEST), termasuk jalur excerpt identik.
+ * Tidak menyentuh PRESERVE maupun MERGE.
+ */
+export function applyTypeGuard(
+  res: DuplicateResolution,
+  a: EvidenceItem,
+  b: EvidenceItem
+): DuplicateResolution {
+  // Jalur substring sudah punya guard sendiri di resolveSubstringOccurrence.
+  // Skip agar tidak double-check dengan aturan yang berbeda.
+  if (/substring occurrence/i.test(res.reason)) return res;
+
+  if (res.action !== 'KEEP_FIRST' && res.action !== 'KEEP_BEST') return res;
+
+  const keptId = res.keptId || (res.action === 'KEEP_FIRST' ? a.evidence_id : undefined);
+  if (!keptId) return res;
+
+  const kept = keptId === a.evidence_id ? a : keptId === b.evidence_id ? b : undefined;
+  if (!kept) return res;
+
+  const dropped = kept === a ? b : a;
+
+  // Jalur identik: descriptive-to-descriptive (FACT/MEASUREMENT/OBSERVATION/CLAIM)
+  // adalah duplikat sah, tidak perlu PRESERVE. Hanya preserve bila dropped
+  // punya semantik distinct (COMPARISON/RECOMMENDATION) atau kept adalah
+  // OPINION/RECOMMENDATION (opini/saran membawa makna evaluatif).
+  if (!shouldPreserveIdentical(kept, dropped)) return res;
+
+  return {
+    evidence_id_a: a.evidence_id || '',
+    evidence_id_b: b.evidence_id || '',
+    action: 'PRESERVE',
+    reason:
+      'Source occurrence sama, tetapi type berbeda ' +
+      `(kept ${typeOf(kept)}, dropped ${typeOf(dropped)}) -- evidence yang ` +
+      'di-drop membawa proposisi non-OPINION yang tidak boleh hilang. Preserve.'
+  };
+}
+
 function resolveSubstringOccurrence(
   evidenceA: EvidenceItem,
   evidenceB: EvidenceItem
@@ -686,7 +767,7 @@ function resolveSubstringOccurrence(
         'satu segmen. Preserve kedua evidence untuk mempertahankan aspek.'
     };
   }
-  
+
   const excerptA = normalizeForSearch(String(evidenceA.source_excerpt ?? ''));
   const excerptB = normalizeForSearch(String(evidenceB.source_excerpt ?? ''));
 
@@ -697,24 +778,19 @@ function resolveSubstringOccurrence(
   const keptEv = aContainsB ? evidenceA : evidenceB;
   const droppedEv = keptEv === evidenceA ? evidenceB : evidenceA;
 
-  // Inverse FACT→OPINION (7 pair, 4 OPINION unik) dan MEASUREMENT→OPINION (1)
-  // SENGAJA tetap KEEP_BEST. Diaudit pada 7 pair: OPINION yang di-drop adalah
-  // parafrase evaluatif atas FACT yang sama, dan kata evaluatifnya masih ada
-  // di excerpt FACT yang dipertahankan. Catatan: reviewer_assessment OPINION
-  // itu hilang dari sisi scoring; diterima sebagai redundan.
-  const T = (x: EvidenceItem) => String(x.type ?? '').toUpperCase();
-  if (
-    T(keptEv) !== T(droppedEv) &&
-    ((T(droppedEv) === 'FACT') ||
-     (T(keptEv) === 'OPINION' && T(droppedEv) !== 'OPINION'))
-  ) {
+  // Type guard (audit korpus 53 run): PRESERVE bila type berbeda
+  // dan yang di-drop BUKAN OPINION. Inverse FACT→OPINION dan
+  // MEASUREMENT→OPINION sengaja tetap KEEP_BEST (OPINION yang di-drop
+  // adalah parafrase evaluatif; kata evaluatifnya masih ada di excerpt
+  // yang dipertahankan).
+  if (shouldPreserveSubstring(keptEv, droppedEv)) {
     return {
       evidence_id_a: evidenceA.evidence_id || '',
       evidence_id_b: evidenceB.evidence_id || '',
       action: 'PRESERVE',
       reason:
         'Source occurrence sama dan excerpt substring, tetapi type berbeda ' +
-        `(kept ${T(keptEv)}, dropped ${T(droppedEv)}) -- evidence yang ` +
+        `(kept ${typeOf(keptEv)}, dropped ${typeOf(droppedEv)}) -- evidence yang ` +
         'di-drop berisi fakta atau observasi yang tidak boleh hilang. ' +
         'Preserve.'
     };
